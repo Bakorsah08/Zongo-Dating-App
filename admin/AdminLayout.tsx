@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { adminStore } from './store';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { useAuthContext } from '../auth/AuthContext';
 import type { Permission } from '../auth/types';
 import { backButtonClassName, backButtonLightClassName, BackChevron } from '../components/BackButton';
@@ -11,7 +12,7 @@ const navItems: { path: string; label: string; icon: string; permission: Permiss
   { path: '/admin/ads', label: 'Ad centre', icon: '📣', permission: 'manage_explore_ads' },
   { path: '/admin/notifications', label: 'Notification centre', icon: '🔔', permission: 'send_app_notifications' },
   { path: '/admin/monetization', label: 'Monetization', icon: '💰', permission: 'manage_monetization' },
-  { path: '/admin/payout', label: 'Payout', icon: '🏦', permission: 'manage_monetization' },
+  { path: '/admin/payout', label: 'Cash-outs', icon: '🏦', permission: 'manage_monetization' },
   { path: '/admin/users', label: 'Users', icon: '👥', permission: 'manage_users' },
   { path: '/admin/badges', label: 'Badges', icon: '🏅', permission: 'manage_badges' },
   { path: '/admin/tokens', label: 'Token Packages', icon: '💎', permission: 'manage_tokens' },
@@ -76,7 +77,7 @@ const AdminLayout: React.FC = () => {
         </nav>
         <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
           <AdminThemeToggle />
-          {hasPermission('reset_data') && (
+          {hasPermission('reset_data') && !isSupabaseConfigured() && (
             <button
               onClick={() => { if (confirm('Reset all data to defaults?')) adminStore.resetToDefaults(); window.location.reload(); }}
               className="w-full text-left px-4 py-2 text-xs text-zinc-500 hover:text-amber-400 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"

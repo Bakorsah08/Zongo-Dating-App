@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import type { Gift } from '../types';
-import { adminStore } from './store';
+import InlineErrorBanner from '../components/InlineErrorBanner';
+import { useAdminSettings } from './useAdminSettings';
 
 const GIFT_EMOJIS = [
   '🎁', '🌹', '💐', '🌸', '🌺', '🌻', '🌷', '💮', '🏵️', '💖',
@@ -16,34 +17,25 @@ const GIFT_EMOJIS = [
 ];
 
 const GiftsPage: React.FC = () => {
-  const [gifts, setGifts] = useState<Gift[]>([]);
+  const { gifts, loading, error, save } = useAdminSettings();
   const [editing, setEditing] = useState<Gift | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
-  const loadGifts = () => setGifts(adminStore.getGifts());
-
-  useEffect(() => {
-    loadGifts();
-  }, []);
-
+  // Every change saves the whole gift list, so all users see the same catalog.
   const handleSave = (updates: Partial<Gift>) => {
     if (!editing) return;
-    adminStore.updateGift(editing.id, updates);
-    loadGifts();
-    setEditing(null);
+    const id = editing.id;
+    void save({ gifts: gifts.map((g) => (g.id === id ? { ...g, ...updates } : g)) }).then((ok) => ok && setEditing(null));
   };
 
   const handleAdd = (gift: Gift) => {
-    adminStore.addGift(gift);
-    loadGifts();
-    setShowAdd(false);
+    if (gifts.some((g) => g.id === gift.id)) gift = { ...gift, id: `${gift.id}-${Date.now().toString(36)}` };
+    void save({ gifts: [...gifts, gift] }).then((ok) => ok && setShowAdd(false));
   };
 
   const handleDelete = (id: string) => {
     if (confirm('Delete this gift?')) {
-      adminStore.deleteGift(id);
-      loadGifts();
-      setEditing(null);
+      void save({ gifts: gifts.filter((g) => g.id !== id) }).then((ok) => ok && setEditing(null));
     }
   };
 
@@ -62,6 +54,13 @@ const GiftsPage: React.FC = () => {
         </button>
       </div>
 
+      {error && (
+        <div className="mb-6">
+          <InlineErrorBanner message={error} />
+        </div>
+      )}
+      {loading && <p className="mb-6 text-zinc-500">Loading gifts…</p>}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {gifts.map((gift) => (
           <div
@@ -70,7 +69,7 @@ const GiftsPage: React.FC = () => {
           >
             <span className="text-5xl mb-3">{gift.icon}</span>
             <p className="font-bold text-lg">{gift.name}</p>
-            <p className="text-zinc-500 text-sm">${gift.value} value</p>
+            <p className="text-zinc-500 text-sm">💎 {gift.value} tokens</p>
             <div className="flex gap-2 mt-4">
               <button
                 onClick={() => setEditing(gift)}

@@ -1,22 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import type { BadgeInfo } from '../types';
-import { adminStore } from './store';
+import InlineErrorBanner from '../components/InlineErrorBanner';
+import { useAdminSettings } from './useAdminSettings';
 
 const BadgesPage: React.FC = () => {
-  const [badges, setBadges] = useState<BadgeInfo[]>([]);
+  const { badges, loading, error, save } = useAdminSettings();
   const [editing, setEditing] = useState<BadgeInfo | null>(null);
-
-  const loadBadges = () => setBadges(adminStore.getBadges());
-
-  useEffect(() => {
-    loadBadges();
-  }, []);
 
   const handleSave = (updates: Partial<BadgeInfo>) => {
     if (!editing) return;
-    adminStore.updateBadge(editing.id, updates);
-    loadBadges();
-    setEditing(null);
+    const id = editing.id;
+    void save({ badges: badges.map((b) => (b.id === id ? { ...b, ...updates } : b)) }).then((ok) => ok && setEditing(null));
   };
 
   return (
@@ -25,6 +19,13 @@ const BadgesPage: React.FC = () => {
         <h1 className="text-3xl font-black text-zinc-900 dark:text-white">Badges</h1>
         <p className="text-zinc-500 mt-1">Manage VIP badge tiers and pricing</p>
       </div>
+
+      {error && (
+        <div className="mb-6">
+          <InlineErrorBanner message={error} />
+        </div>
+      )}
+      {loading && <p className="mb-6 text-zinc-500">Loading badges…</p>}
 
       <div className="grid gap-4">
         {badges.filter((b) => b.id !== 'none').map((badge) => (

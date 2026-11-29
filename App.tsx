@@ -55,6 +55,7 @@ import { recordGiftEvent } from './services/supabaseGifts';
 import { uploadChatMedia as uploadChatMediaToStorage } from './services/supabaseStorage';
 import { trackFailure, trackRealtimeStatus } from './services/monitoring';
 import { fetchActiveTokenPackagesFromDb } from './services/supabaseTokenPackages';
+import { loadPlatformSettings } from './services/platformSettings';
 import { startWebTokenPurchase } from './services/payments';
 import type { AppNotificationRow } from './models/supabase';
 import DiscoverView from './components/DiscoverView';
@@ -299,6 +300,8 @@ const App: React.FC = () => {
     setCloudDiscoverLoading(true);
     setCloudDiscoverError(null);
     try {
+      // Prices, gifts and badges from the admin panel; the server decides the starter amount.
+      await loadPlatformSettings();
       const starter = getMonetizationSettings().starterTokens;
       const [
         wallet,

@@ -62,6 +62,8 @@ import type { AppNotificationRow } from './models/supabase';
 import DiscoverView from './components/DiscoverView';
 import LandingPage from './components/LandingPage';
 import GenderSelectPage from './components/GenderSelectPage';
+import AgeGatePage from './components/AgeGatePage';
+import { fetchAgeStatus, confirmBirthdate, type AgeStatus } from './services/supabaseAgeGate';
 import ChatListView, { type ChatInboxRow } from './components/ChatListView';
 import ChatRoomView from './components/ChatRoomView';
 import VideoCallView from './components/VideoCallView';
@@ -116,6 +118,7 @@ const App: React.FC = () => {
   const [sbAuthResolved, setSbAuthResolved] = useState(!supabaseEnabled);
   const [sbProfileResolved, setSbProfileResolved] = useState(!supabaseEnabled);
   const [serverGender, setServerGender] = useState<UserGender | null>(null);
+  const [ageStatus, setAgeStatus] = useState<AgeStatus | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
   const [scrollEndTimer, setScrollEndTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
 
@@ -162,7 +165,9 @@ const App: React.FC = () => {
           await ensureProfileRow(uid, email);
           merged = await fetchMyProfile(uid, DEFAULT_ME);
         }
+        const age = await fetchAgeStatus(uid);
         if (cancelled) return;
+        setAgeStatus(age);
         if (merged) {
           setState((prev) => {
             const nextUser = { ...DEFAULT_ME, ...merged };
@@ -235,6 +240,7 @@ const App: React.FC = () => {
     if (supabaseEnabled) {
       await getSupabase().auth.signOut();
       setServerGender(null);
+      setAgeStatus(null);
       const users = getUsers();
       const meUser = users.find((u) => u.id === 'me');
       const currentUser = meUser ? { ...DEFAULT_ME, ...meUser } : DEFAULT_ME;
@@ -1094,6 +1100,29 @@ const App: React.FC = () => {
               }
               return undefined;
             }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (supabaseEnabled && (ageStatus === 'missing' || ageStatus === 'locked')) {
+    return (
+      <div className="min-h-screen bg-black flex justify-center">
+        <div className="w-full max-w-md min-h-[100dvh] mx-auto relative overflow-hidden">
+          <AgeGatePage
+            locked={ageStatus === 'locked'}
+            onConfirm={async (iso) => {
+              const r = await confirmBirthdate(iso);
+              if (r.ok === true) {
+                setAgeStatus('confirmed');
+                setState((prev) => ({ ...prev, currentUser: { ...prev.currentUser, age: r.age } }));
+              } else if (r.error === 'already_confirmed') {
+                setAgeStatus('confirmed');
+              }
+              return r;
+            }}
+            onSignOut={() => void handleAppLogout()}
           />
         </div>
       </div>

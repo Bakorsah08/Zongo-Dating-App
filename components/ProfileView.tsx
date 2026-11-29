@@ -182,7 +182,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   const saveBasic = () => {
     onUpdateProfile({
       name: basicDraft.name,
-      age: Math.max(18, Math.min(100, basicDraft.age)),
+      // With a cloud account, age comes from the confirmed date of birth.
+      ...(cloudAccountActive ? {} : { age: Math.max(18, Math.min(100, basicDraft.age)) }),
       location: basicDraft.location
     });
     setBasicDraft({ ...basicDraft, age: Math.max(18, Math.min(100, basicDraft.age)) });
@@ -331,15 +332,19 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 placeholder="Name"
                 className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-pink-500"
               />
-              <input
-                type="number"
-                value={basicDraft.age}
-                onChange={e => setBasicDraft({ ...basicDraft, age: parseInt(e.target.value) || 18 })}
-                placeholder="Age"
-                min={18}
-                max={100}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-pink-500"
-              />
+              {cloudAccountActive ? (
+                <p className="px-1 text-xs text-zinc-500">Age {user.age}, from your date of birth. Contact support to correct it.</p>
+              ) : (
+                <input
+                  type="number"
+                  value={basicDraft.age}
+                  onChange={e => setBasicDraft({ ...basicDraft, age: parseInt(e.target.value) || 18 })}
+                  placeholder="Age"
+                  min={18}
+                  max={100}
+                  className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-pink-500"
+                />
+              )}
               <input
                 value={basicDraft.location}
                 onChange={e => setBasicDraft({ ...basicDraft, location: e.target.value })}

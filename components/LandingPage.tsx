@@ -12,11 +12,11 @@ interface LandingPageProps {
 }
 
 const CAROUSEL_IMAGES = [
-  '/carousel/slide1.jpg',
-  '/carousel/slide2.jpg',
-  '/carousel/slide3.jpg',
-  '/carousel/slide4.jpg',
-  '/carousel/slide5.jpg',
+  `${import.meta.env.BASE_URL}carousel/slide1.jpg`,
+  `${import.meta.env.BASE_URL}carousel/slide2.jpg`,
+  `${import.meta.env.BASE_URL}carousel/slide3.jpg`,
+  `${import.meta.env.BASE_URL}carousel/slide4.jpg`,
+  `${import.meta.env.BASE_URL}carousel/slide5.jpg`,
 ];
 
 const CAROUSEL_INTERVAL_MS = 4500;

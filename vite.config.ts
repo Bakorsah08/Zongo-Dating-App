@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(() => {
   return {
+    // Served from a subpath on GitHub Pages previews (e.g. /Zongo-Dating-App/); '/' everywhere else.
+    base: process.env.VITE_BASE_PATH || '/',
     server: {
       port: 3000,
       host: '0.0.0.0',

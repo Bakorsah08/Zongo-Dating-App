@@ -18,7 +18,11 @@ const ACTION_ROLES: Record<string, Role[]> = {
   save_settings: MANAGERS,
   list_cashouts: MANAGERS,
   review_cashout: MANAGERS,
+  list_reports: ALL,
+  resolve_report: ALL,
 };
+
+const BAN_FOREVER = '876000h';
 
 const BADGE_TIERS = new Set(['none', 'bronze', 'silver', 'gold', 'platinum', 'diamond']);
 const MAX_ADJUST = 1_000_000;
@@ -422,6 +426,82 @@ Deno.serve(async (req) => {
       const result = data as { ok?: boolean; error?: string } | null;
       if (!result?.ok) return json(400, { ok: false, error: result?.error ?? 'review_failed' });
       return json(200, { ok: true, result });
+    }
+
+    if (action === 'list_reports') {
+      const status = String(body.status ?? 'open');
+      let q = admin
+        .from('user_reports')
+        .select('id, reporter_id, reported_user_id, target_kind, target_ref, target_excerpt, reason, details, status, resolution, created_at, reviewed_at')
+        .order('created_at', { ascending: status === 'open' })
+        .limit(clampInt(body.limit, 1, 200, 100));
+      if (status !== 'all') q = q.eq('status', status);
+      const { data: rows, error } = await q;
+      if (error) throw error;
+      const ids = [...new Set((rows ?? []).flatMap((r) => [r.reporter_id, r.reported_user_id]).filter(Boolean))];
+      const people: Record<string, Json> = {};
+      const reportCounts: Record<string, number> = {};
+      const banned: Record<string, boolean> = {};
+      if (ids.length) {
+        const { data: profs } = await admin.from('profiles').select('id, display_name, avatar_url, age').in('id', ids);
+        for (const p of profs ?? []) people[p.id] = p;
+        const reported = [...new Set((rows ?? []).map((r) => r.reported_user_id).filter(Boolean))] as string[];
+        await Promise.all(
+          reported.map(async (id) => {
+            reportCounts[id] = await count(admin, 'user_reports', (q2) => q2.eq('reported_user_id', id));
+            const { data } = await admin.auth.admin.getUserById(id);
+            const until = (data?.user as { banned_until?: string } | undefined)?.banned_until;
+            banned[id] = Boolean(until && new Date(until).getTime() > Date.now());
+          })
+        );
+      }
+      return json(200, {
+        ok: true,
+        reports: (rows ?? []).map((r) => ({
+          ...r,
+          reporter: people[r.reporter_id] ?? null,
+          reported: r.reported_user_id ? people[r.reported_user_id] ?? null : null,
+          reported_total_reports: r.reported_user_id ? reportCounts[r.reported_user_id] ?? 0 : 0,
+          reported_banned: r.reported_user_id ? banned[r.reported_user_id] ?? false : false,
+        })),
+      });
+    }
+
+    if (action === 'resolve_report') {
+      if (!isUuid(body.report_id)) return json(400, { ok: false, error: 'invalid_report' });
+      const outcome = String(body.outcome ?? '');
+      if (!['actioned', 'dismissed'].includes(outcome)) return json(400, { ok: false, error: 'invalid_outcome' });
+      const note = String(body.note ?? '').trim().slice(0, 1000);
+      const { data: report, error: rErr } = await admin
+        .from('user_reports')
+        .select('id, reported_user_id, status')
+        .eq('id', body.report_id)
+        .maybeSingle();
+      if (rErr) throw rErr;
+      if (!report) return json(404, { ok: false, error: 'not_found' });
+
+      const target = report.reported_user_id as string | null;
+      const ban = body.ban === true && outcome === 'actioned' && target;
+      if (ban) {
+        const { data: targetRole } = await admin.from('admin_roles').select('role').eq('user_id', target).maybeSingle();
+        if (targetRole) return json(400, { ok: false, error: 'cannot_ban_admin' });
+        const { error: banErr } = await admin.auth.admin.updateUserById(target, { ban_duration: BAN_FOREVER });
+        if (banErr) throw banErr;
+        await admin.from('profiles').update({ is_online: false, is_live: false }).eq('id', target);
+      }
+
+      // Resolve every open report about the same member together when they are banned.
+      let upd = admin
+        .from('user_reports')
+        .update({ status: outcome, resolution: note || null, reviewed_by: requesterId, reviewed_at: new Date().toISOString() });
+      upd = ban ? upd.eq('reported_user_id', target).eq('status', 'open') : upd.eq('id', report.id);
+      const { error: uErr } = await upd;
+      if (uErr) throw uErr;
+
+      await audit(admin, ban ? 'moderation.ban' : `moderation.report.${outcome}`, requesterId, target, null, note || outcome, {
+        report_id: report.id,
+      });
+      return json(200, { ok: true, banned: Boolean(ban) });
     }
 
     return json(400, { ok: false, error: 'unsupported_action' });

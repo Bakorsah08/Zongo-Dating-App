@@ -5,7 +5,7 @@ interface GenderSelectPageProps {
   onSelect: (gender: AppUserGender) => void;
 }
 
-const GENDER_PAGE_BG = '/gender/background.jpg';
+const GENDER_PAGE_BG = `${import.meta.env.BASE_URL}gender/background.jpg`;
 
 const GenderSelectPage: React.FC<GenderSelectPageProps> = ({ onSelect }) => {
   return (

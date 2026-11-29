@@ -33,3 +33,6 @@ verify_jwt = true
 
 [functions.admin-broadcast-notification]
 verify_jwt = true
+
+[functions.ai-companion]
+verify_jwt = true

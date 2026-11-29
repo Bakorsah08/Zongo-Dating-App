@@ -89,12 +89,20 @@ Production
    npx supabase functions deploy admin-manage-roles
    npx supabase functions deploy wallet-action
    npx supabase functions deploy monitoring-ingest
+   npx supabase functions deploy admin-data
+   npx supabase functions deploy admin-broadcast-notification
+   npx supabase functions deploy ai-companion
 
 6. Configure function secrets in Supabase (Project Settings → Edge Functions):
    SUPABASE_URL
    SUPABASE_ANON_KEY
    SUPABASE_SERVICE_ROLE_KEY
    PAYMENT_WEBHOOK_SECRET  (for payments-webhook: HMAC custom aggregators)
+
+   AI companions (ai-companion function):
+   GEMINI_API_KEY          (Google AI Studio key; server only, never in VITE_* variables)
+   GEMINI_CHAT_MODEL       (optional, default gemini-3-flash-preview)
+   GEMINI_LIVE_MODEL       (optional, default gemini-2.5-flash-native-audio-preview-12-2025)
 
    Stripe (web checkout → wallet credit):
    STRIPE_SECRET_KEY

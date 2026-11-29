@@ -15,7 +15,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/1sVlZV6_YCz06Nk1KwKlMeM
 
 1. Install dependencies:
    `npm install`
-2. Set the `VITE_GEMINI_API_KEY` in [.env.local](.env.local)
+2. Copy `.env.example` to `.env.local` and set the Supabase values. AI companions run through the `ai-companion` Edge Function, which needs the `GEMINI_API_KEY` secret in Supabase (never in `.env.local`).
 3. Run the app:
    `npm run dev`
 

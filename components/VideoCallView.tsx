@@ -3,12 +3,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GoogleGenAI, Modality } from "@google/genai";
 import { User, type SpendTokensFn } from '../types';
 import { getMonetizationSettings } from '../data';
-import { encode, decode, decodeAudioData } from '../services/geminiService';
+import { encode, decode, decodeAudioData, fetchLiveSessionToken } from '../services/geminiService';
 import { trackFailure } from '../services/monitoring';
 import { devError } from '../lib/devLog';
 import BackButton from './BackButton';
 
-const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
 
 /** Line-art video camera: rounded body, play mark, trapezoid lens (matches product reference). */
 function VideoCamPlayIcon({ className, videoOff }: { className?: string; videoOff?: boolean }) {
@@ -84,6 +83,12 @@ const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, spendToke
     let active = true;
 
     const startCall = async () => {
+      // Video calls between members need a video service that isn't built yet. Never let the
+      // AI speak as a real person: only AI companions can be called.
+      if (!partner.isAI) {
+        setError(`Video calls with members are coming soon. You can keep chatting with ${partner.name} for now.`);
+        return;
+      }
       if (!billedOpeningRef.current) {
         billedOpeningRef.current = true;
         const paid = await spendRef.current({ purpose: 'video_call_start', recipientId: partner.id });
@@ -99,7 +104,21 @@ const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, spendToke
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-        const ai = new GoogleGenAI({ apiKey: geminiApiKey?.trim() || "" });
+        // The server issues a one-use token locked to this companion's voice and persona.
+        const live = await fetchLiveSessionToken(partner);
+        if (!active) return;
+        if (live.ok === false) {
+          stream.getTracks().forEach((t) => t.stop());
+          // An expired payment window means the next attempt should charge again.
+          if (live.error === 'call_not_paid') billedOpeningRef.current = false;
+          setError(
+            live.error === 'call_not_paid'
+              ? 'The call could not be confirmed as paid. Try calling again.'
+              : 'Could not connect to the companion right now. Try again in a moment.'
+          );
+          return;
+        }
+        const ai = new GoogleGenAI({ apiKey: live.token });
         const inputAudioContext = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
         const outputAudioContext = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
         audioContextRef.current = outputAudioContext;
@@ -110,7 +129,7 @@ const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, spendToke
         }
 
         const sessionPromise = ai.live.connect({
-          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          model: live.model,
           callbacks: {
             onopen: () => setIsCalling(false),
             onmessage: async (message: any) => {
@@ -147,14 +166,9 @@ const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, spendToke
               if (import.meta.env.DEV) console.log('Gemini live session closed');
             },
           },
+          // Voice and persona are fixed by the token's constraints on the server.
           config: {
             responseModalities: [Modality.AUDIO],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: partner.voiceName || 'Kore' } },
-            },
-            systemInstruction: `You are ${partner.name}, a ${partner.style} person with a ${partner.personality?.join(' and ')} personality. Your bio is "${partner.bio}". You are on a video date. Your goal is to be a romantic, playful, and charming companion. 
-**Conversation Style:** Speak in a natural, flowing manner with realistic pacing. Use pauses to seem thoughtful. Vary your tone to express emotion consistent with your personality. For example, if you are witty, use light sarcasm; if supportive, be warm and encouraging.
-**Interaction:** React naturally to what the user says. Ask engaging questions about their day, their interests, and share small, interesting anecdotes about your "life" based on your bio and personality. Make them feel like they are talking to a real person.`,
           },
         });
         

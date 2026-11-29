@@ -1,7 +1,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { User, Message, Gift, type SpendTokensFn } from '../types';
-import { generateChatResponse } from '../services/geminiService';
+import { generateChatResponse, type ChatTurn } from '../services/geminiService';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { getGifts, getMonetizationSettings } from '../data';
 import {
   listMessages,
@@ -167,6 +168,13 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
       recordStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
+
+  /** Last few messages, for AI companion context. */
+  const recentTurns = (): ChatTurn[] =>
+    messages
+      .filter((m) => m.text)
+      .slice(-10)
+      .map((m) => ({ from: m.senderId === partner.id ? 'partner' : 'me', text: m.text ?? '' }));
 
   const [giftSending, setGiftSending] = useState(false);
 
@@ -372,7 +380,7 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
       setMessages((prev) => (prev.some((x) => x.id === sent.id) ? prev : [...prev, sent]));
       if (cloudChat.partnerIsAi) {
         setIsTyping(true);
-        const aiResponse = await generateChatResponse(text, partner.name);
+        const aiResponse = await generateChatResponse(text, partner, recentTurns());
         setIsTyping(false);
         setMessages((prev) => [
           ...prev,
@@ -395,8 +403,11 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
     };
     setMessages((prev) => [...prev, userMsg]);
 
+    // Only AI companions reply automatically; with Supabase, member chats always use cloudChat.
+    if (!partner.isAI && isSupabaseConfigured()) return;
+
     setIsTyping(true);
-    const aiResponse = await generateChatResponse(text, partner.name);
+    const aiResponse = await generateChatResponse(text, partner, recentTurns());
 
     setIsTyping(false);
     const partnerMsg: Message = {

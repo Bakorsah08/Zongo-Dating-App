@@ -71,6 +71,7 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_monetization: 'Some monetization values are not valid.',
   invalid_gifts: 'Each gift needs a unique ID and a token value of at least 1.',
   invalid_badges: 'Badge settings are not valid.',
+  cannot_ban_admin: 'Admins cannot be banned here. Remove their admin role first.',
 };
 
 async function call<T>(action: string, payload: Record<string, unknown> = {}): Promise<AdminResult<T>> {
@@ -144,4 +145,39 @@ export async function reviewCashoutRequest(
   notes: string
 ): Promise<AdminResult<unknown>> {
   return call('review_cashout', { request_id: requestId, decision, notes });
+}
+
+export type ReportStatus = 'open' | 'actioned' | 'dismissed';
+
+export type AdminReportRow = {
+  id: string;
+  reporter_id: string;
+  reported_user_id: string | null;
+  target_kind: 'profile' | 'message' | 'photo' | 'ai_reply' | 'live_stream';
+  target_ref: string | null;
+  target_excerpt: string | null;
+  reason: string;
+  details: string | null;
+  status: ReportStatus;
+  resolution: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  reporter: { id: string; display_name: string; avatar_url: string } | null;
+  reported: { id: string; display_name: string; avatar_url: string; age: number } | null;
+  reported_total_reports: number;
+  reported_banned: boolean;
+};
+
+export async function listReports(status: ReportStatus | 'all'): Promise<AdminResult<AdminReportRow[]>> {
+  const r = await call<{ reports: AdminReportRow[] }>('list_reports', { status });
+  return 'error' in r ? r : { ok: true, data: r.data.reports };
+}
+
+export async function resolveReport(
+  reportId: string,
+  outcome: 'actioned' | 'dismissed',
+  note: string,
+  ban: boolean
+): Promise<AdminResult<{ banned: boolean }>> {
+  return call('resolve_report', { report_id: reportId, outcome, note, ban });
 }

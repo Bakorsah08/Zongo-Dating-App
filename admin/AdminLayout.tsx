@@ -9,6 +9,7 @@ import { AdminThemeToggle, useAdminTheme } from './AdminThemeContext';
 
 const navItems: { path: string; label: string; icon: string; permission: Permission }[] = [
   { path: '/admin', label: 'Dashboard', icon: '📊', permission: 'view_dashboard' },
+  { path: '/admin/reports', label: 'Reports', icon: '🚩', permission: 'manage_users' },
   { path: '/admin/ads', label: 'Ad centre', icon: '📣', permission: 'manage_explore_ads' },
   { path: '/admin/notifications', label: 'Notification centre', icon: '🔔', permission: 'send_app_notifications' },
   { path: '/admin/monetization', label: 'Monetization', icon: '💰', permission: 'manage_monetization' },

@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { User, Message, Gift, type SpendTokensFn } from '../types';
 import { generateChatResponse, type ChatTurn } from '../services/geminiService';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
+import type { ReportTarget } from '../services/supabaseReports';
 import { getGifts, getMonetizationSettings } from '../data';
 import {
   listMessages,
@@ -24,6 +25,8 @@ interface ChatRoomViewProps {
   /** Voice-only call (tokens deducted in parent when applicable). */
   onAudioCall: () => void;
   onViewProfile: () => void;
+  /** Opens the report sheet for this person, one of their messages, or an AI reply. */
+  onReport?: (target: ReportTarget) => void;
   /** Resolves true once the gift has been paid for. */
   spendTokens: SpendTokensFn;
   /** Upload to Supabase Storage; returns object path for persisted media in `cloudChat` threads. */
@@ -51,6 +54,7 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
   onVideoCall,
   onAudioCall,
   onViewProfile,
+  onReport,
   spendTokens,
   uploadChatMedia,
   onGiftRecorded,
@@ -561,6 +565,23 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
             </div>
           </button>
         </div>
+        {onReport && (
+          <button
+            type="button"
+            onClick={() =>
+              onReport({
+                kind: 'profile',
+                userId: partner.isAI ? null : partner.id,
+                userName: partner.name,
+                ref: partner.isAI ? partner.id : undefined,
+              })
+            }
+            className="shrink-0 rounded-full px-3 py-2 text-xs font-semibold text-zinc-500 hover:bg-zinc-100 hover:text-red-600"
+            aria-label={`Report ${partner.name}`}
+          >
+            Report
+          </button>
+        )}
       </header>
 
       {/* Scrollable messages — fills space above pinned composer */}
@@ -595,6 +616,24 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
               >
                 {renderMessageContent(msg)}
               </div>
+              {onReport && msg.senderId !== selfUserId && (msg.text || msg.imageUrl) ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onReport({
+                      kind: partner.isAI ? 'ai_reply' : msg.imageUrl ? 'photo' : 'message',
+                      userId: partner.isAI ? null : partner.id,
+                      userName: partner.name,
+                      ref: partner.isAI ? partner.id : msg.id,
+                      excerpt: msg.text ?? msg.imageUrl,
+                    })
+                  }
+                  className="ml-1 self-end pb-1 text-[10px] font-medium text-zinc-400 hover:text-red-600"
+                  aria-label={partner.isAI ? 'Report this AI reply' : 'Report this message'}
+                >
+                  Report
+                </button>
+              ) : null}
             </div>
           ))}
           {isTyping && (

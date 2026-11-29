@@ -17,6 +17,7 @@ import GiftsPage from './admin/GiftsPage';
 import AdminsPage from './admin/AdminsPage';
 import AdsCentrePage from './admin/AdsCentrePage';
 import NotificationCentrePage from './admin/NotificationCentrePage';
+import ReportsPage from './admin/ReportsPage';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -60,6 +61,14 @@ root.render(
                 element={
                   <ProtectedRoute requiredPermission="manage_explore_ads">
                     <AdsCentrePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="reports"
+                element={
+                  <ProtectedRoute requiredPermission="manage_users">
+                    <ReportsPage />
                   </ProtectedRoute>
                 }
               />

@@ -63,6 +63,8 @@ import DiscoverView from './components/DiscoverView';
 import LandingPage from './components/LandingPage';
 import GenderSelectPage from './components/GenderSelectPage';
 import AgeGatePage from './components/AgeGatePage';
+import ReportSheet from './components/ReportSheet';
+import { submitReport, type ReportReason, type ReportTarget } from './services/supabaseReports';
 import { fetchAgeStatus, confirmBirthdate, type AgeStatus } from './services/supabaseAgeGate';
 import ChatListView, { type ChatInboxRow } from './components/ChatListView';
 import ChatRoomView from './components/ChatRoomView';
@@ -280,6 +282,7 @@ const App: React.FC = () => {
   const [notifPanelOpen, setNotifPanelOpen] = useState(false);
   const [superLikeToast, setSuperLikeToast] = useState<string | null>(null);
   const [walletToast, setWalletToast] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>(() => getPrivacyPreferences().blockedUserIds);
   const [exploreFilterSignal, setExploreFilterSignal] = useState(0);
   const [prefsTick, setPrefsTick] = useState(0);
@@ -921,6 +924,36 @@ const App: React.FC = () => {
     };
   }, [supabaseEnabled, sbSession?.user?.id]);
 
+  /** Block a member: server record, local list, and drop them from matches and follows. */
+  const blockMember = (id: string) => {
+    if (supabaseEnabled && sbSession?.user?.id) void addBlock(sbSession.user.id, id);
+    addBlockedUserId(id);
+    setBlockedUserIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setState((prev) => ({
+      ...prev,
+      matches: prev.matches.filter((m) => m.id !== id),
+      followingIds: prev.followingIds.filter((x) => x !== id),
+    }));
+  };
+
+  /** Returns an error message, or null once the report is saved. */
+  const handleReportSubmit = async (reason: ReportReason, details: string, alsoBlock: boolean): Promise<string | null> => {
+    if (!reportTarget) return null;
+    const reporterId = sbSession?.user?.id ?? state.currentUser.id;
+    const r = await submitReport(reporterId, reportTarget, reason, details);
+    if ('error' in r) return r.error;
+    if (alsoBlock && reportTarget.userId) {
+      const id = reportTarget.userId;
+      blockMember(id);
+      setState((prev) =>
+        prev.selectedUserForDetail?.id === id || prev.selectedChatPartner?.id === id
+          ? { ...prev, currentView: View.CHATS, selectedUserForDetail: undefined, selectedChatPartner: undefined }
+          : prev
+      );
+    }
+    return null;
+  };
+
   const handleSubmitUserAd = async (payload: {
     tierId: string;
     durationDays: number;
@@ -1274,6 +1307,7 @@ const App: React.FC = () => {
               );
             }}
             onViewProfile={() => openUserDetail(state.selectedChatPartner!)}
+            onReport={(target) => setReportTarget(target)}
             spendTokens={spendTokensFor}
             uploadChatMedia={
               supabaseEnabled && sbSession?.user?.id
@@ -1441,9 +1475,9 @@ const App: React.FC = () => {
                 });
               }
             }}
-            onReport={() => {
-              window.alert("Thanks — we'll review your report.");
-            }}
+            onReport={(u) =>
+              setReportTarget({ kind: 'profile', userId: u.isAI ? null : u.id, userName: u.name, ref: u.isAI ? u.id : undefined })
+            }
             onBlock={() => {
               const id = state.selectedUserForDetail?.id;
               if (id) {
@@ -1505,6 +1539,9 @@ const App: React.FC = () => {
             {superLikeToast}
           </div>
         </div>
+      ) : null}
+      {reportTarget ? (
+        <ReportSheet target={reportTarget} onSubmit={handleReportSubmit} onClose={() => setReportTarget(null)} />
       ) : null}
       {walletToast ? (
         <div

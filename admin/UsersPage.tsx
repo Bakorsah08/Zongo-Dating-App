@@ -3,10 +3,13 @@ import { useSearchParams } from 'react-router-dom';
 import type { User, BadgeTier } from '../types';
 import { adminStore } from './store';
 import { BADGE_TIERS } from '../constants';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import CloudUsersPage from './CloudUsersPage';
 
 const BADGE_OPTIONS = BADGE_TIERS.filter((b) => b.id !== 'none');
 
-const UsersPage: React.FC = () => {
+/** Demo mode only (no Supabase): edits the mock users kept in this browser. */
+const LocalUsersPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const editId = searchParams.get('edit');
   const [users, setUsers] = useState<User[]>([]);
@@ -453,5 +456,7 @@ const UserAddModal: React.FC<{ onAdd: (user: User) => void; onClose: () => void 
     </div>
   );
 };
+
+const UsersPage: React.FC = () => (isSupabaseConfigured() ? <CloudUsersPage /> : <LocalUsersPage />);
 
 export default UsersPage;

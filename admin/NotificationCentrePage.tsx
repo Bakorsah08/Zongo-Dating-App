@@ -3,6 +3,52 @@ import type { BadgeTier, User } from '../types';
 import { adminStore } from './store';
 import { broadcastAdminNotification } from '../notificationsStore';
 import { getBadges } from '../data';
+import { isSupabaseConfigured, getSupabase } from '../lib/supabaseClient';
+import InlineErrorBanner from '../components/InlineErrorBanner';
+
+type BroadcastProfile = {
+  id: string;
+  display_name: string;
+  gender: 'male' | 'female' | null;
+  badge_tier: string | null;
+  is_online: boolean;
+  avatar_url: string;
+  location: string;
+};
+
+/** Calls the admin-broadcast-notification Edge Function (super_admin and support only). */
+async function broadcastFn<T>(body: Record<string, unknown>): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  const { data, error } = await getSupabase().functions.invoke('admin-broadcast-notification', { body });
+  if (error) return { ok: false, error: 'The notification service did not respond. Try again.' };
+  const r = data as ({ ok?: boolean; error?: string } & T) | null;
+  if (!r?.ok) {
+    const code = r?.error ?? 'unknown';
+    const text: Record<string, string> = {
+      forbidden: 'Only super admins and support can send notifications.',
+      too_many_recipients: 'Too many recipients at once (limit 2,500).',
+      no_valid_recipients: 'None of the selected users could be found.',
+    };
+    return { ok: false, error: text[code] ?? `Sending failed (${code}).` };
+  }
+  return { ok: true, data: r as T };
+}
+
+function toUser(p: BroadcastProfile): User {
+  return {
+    id: p.id,
+    name: p.display_name,
+    age: 0,
+    bio: '',
+    avatar: p.avatar_url,
+    interests: [],
+    location: p.location,
+    distance: 0,
+    isOnline: p.is_online,
+    album: [],
+    badgeTier: (p.badge_tier ?? 'none') as BadgeTier,
+    gender: p.gender ?? undefined,
+  };
+}
 
 type Audience = 'all' | 'selected' | 'group';
 type GroupMode = 'gender' | 'badge' | 'online';
@@ -17,10 +63,21 @@ const NotificationCentrePage: React.FC = () => {
   const [groupBadge, setGroupBadge] = useState<BadgeTier>('none');
   const [userSearch, setUserSearch] = useState('');
   const [lastResult, setLastResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState(false);
+  const cloud = isSupabaseConfigured();
 
   const syncUsers = useCallback(() => {
-    setUsers(adminStore.getUsers());
-  }, []);
+    if (!cloud) {
+      setUsers(adminStore.getUsers());
+      return;
+    }
+    void broadcastFn<{ profiles: BroadcastProfile[] }>({ action: 'list_profiles' }).then((r) => {
+      if ('error' in r) setError(r.error);
+      else setUsers(r.data.profiles.map(toUser));
+    });
+  }, [cloud]);
 
   useEffect(() => {
     syncUsers();
@@ -72,20 +129,38 @@ const NotificationCentrePage: React.FC = () => {
 
   const clearSelection = () => setSelectedIds(new Set());
 
-  const handleSend = () => {
+  const handleSend = async (confirmed = false) => {
+    setError(null);
+    setLastResult(null);
     const text = message.trim();
     if (!text) {
-      window.alert('Enter a message.');
+      setError('Enter a message.');
       return;
     }
     const ids = resolveRecipientIds();
     if (ids.length === 0) {
-      window.alert('No recipients match your selection.');
+      setError('No recipients match your selection.');
       return;
     }
-    if (ids.length > 10 && !window.confirm(`Send to ${ids.length} users?`)) return;
+    if (ids.length > 10 && !confirmed) {
+      setPendingConfirm(true);
+      return;
+    }
+    setPendingConfirm(false);
 
-    const sent = broadcastAdminNotification(ids, text);
+    let sent = 0;
+    if (cloud) {
+      setSending(true);
+      const r = await broadcastFn<{ sent: number }>({ action: 'send', message: text, recipient_ids: ids });
+      setSending(false);
+      if ('error' in r) {
+        setError(r.error);
+        return;
+      }
+      sent = r.data.sent;
+    } else {
+      sent = broadcastAdminNotification(ids, text);
+    }
     setLastResult(`Delivered to ${sent} user${sent === 1 ? '' : 's'}. They will see it as an unread notification in the app.`);
     setMessage('');
     if (audience === 'selected') setSelectedIds(new Set());
@@ -267,15 +342,38 @@ const NotificationCentrePage: React.FC = () => {
             <span className="font-bold text-zinc-900 dark:text-white tabular-nums">{previewCount}</span> recipient
             {previewCount === 1 ? '' : 's'} for this send
           </p>
-          <button
-            type="button"
-            onClick={handleSend}
-            disabled={!message.trim() || previewCount === 0}
-            className="px-8 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold text-sm"
-          >
-            Send notification
-          </button>
+          {pendingConfirm ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm">Send to {previewCount} users?</span>
+              <button
+                type="button"
+                onClick={() => void handleSend(true)}
+                disabled={sending}
+                className="px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold text-sm"
+              >
+                {sending ? 'Sending…' : 'Yes, send'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(false)}
+                className="px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 text-sm"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleSend()}
+              disabled={!message.trim() || previewCount === 0 || sending}
+              className="px-8 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold text-sm"
+            >
+              {sending ? 'Sending…' : 'Send notification'}
+            </button>
+          )}
         </div>
+
+        {error ? <InlineErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
         {lastResult ? (
           <p className="text-sm text-emerald-400 font-medium border border-emerald-500/30 rounded-xl px-4 py-3 bg-emerald-500/10">

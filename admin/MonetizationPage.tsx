@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import type { MonetizationSettings, UserAdDurationTier } from '../types';
-import { adminStore } from './store';
 import { useAuthContext } from '../auth/AuthContext';
+import InlineErrorBanner from '../components/InlineErrorBanner';
+import { useAdminSettings } from './useAdminSettings';
 
 const MAX_USER_AD_TIERS = 10;
 
@@ -14,21 +15,39 @@ function newTierId(): string {
 const MonetizationPage: React.FC = () => {
   const { session } = useAuthContext();
   const isSuperAdmin = session?.user.role === 'super_admin';
+  const { monetization, loading, error, save, cloud } = useAdminSettings();
   const [settings, setSettings] = useState<MonetizationSettings | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
 
-  const load = () => setSettings(adminStore.getMonetizationSettings());
-
+  // Start from the saved values once they load; keep unsaved edits after that.
   useEffect(() => {
-    load();
-  }, []);
+    if (!dirty) setSettings(monetization);
+  }, [monetization, dirty]);
 
+  /** Edits stay in this draft until Save is pressed. */
   const handleSave = (updates: Partial<MonetizationSettings>) => {
     if (!settings) return;
-    adminStore.setMonetizationSettings({ ...settings, ...updates });
-    load();
+    setSettings({ ...settings, ...updates });
+    setDirty(true);
+    setSavedAt(null);
   };
 
-  if (!settings) return null;
+  const commit = async () => {
+    if (!settings) return;
+    setSaving(true);
+    const ok = await save({ monetization: settings });
+    setSaving(false);
+    if (ok) {
+      setDirty(false);
+      setSavedAt(Date.now());
+    }
+  };
+
+  if (!settings || loading) {
+    return <div className="p-8 text-zinc-500">Loading monetization settings…</div>;
+  }
 
   return (
     <div className="p-8">
@@ -36,6 +55,45 @@ const MonetizationPage: React.FC = () => {
         <h1 className="text-3xl font-black text-zinc-900 dark:text-white">Monetization Settings</h1>
         <p className="text-zinc-500 mt-1">Token costs, feature flags, and revenue controls</p>
       </div>
+
+      <div className="sticky top-0 z-10 -mx-8 mb-6 flex flex-wrap items-center gap-3 border-b border-zinc-200 bg-zinc-50/95 px-8 py-3 dark:border-zinc-800 dark:bg-zinc-950/95">
+        <button
+          type="button"
+          onClick={() => void commit()}
+          disabled={!dirty || saving}
+          className="rounded-xl bg-rose-500 px-5 py-2 font-bold text-white disabled:opacity-40"
+        >
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+        {dirty && !saving && (
+          <button
+            type="button"
+            onClick={() => {
+              setDirty(false);
+              setSettings(monetization);
+            }}
+            className="rounded-xl border border-zinc-300 px-4 py-2 text-sm text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+          >
+            Discard
+          </button>
+        )}
+        <span className="text-sm text-zinc-500">
+          {dirty
+            ? 'You have unsaved changes.'
+            : savedAt
+              ? cloud
+                ? 'Saved. Users get the new values next time they open the app.'
+                : 'Saved in this browser (demo mode).'
+              : cloud
+                ? 'Changes apply to every user once saved.'
+                : 'Demo mode: changes stay in this browser.'}
+        </span>
+      </div>
+      {error && (
+        <div className="mb-6 max-w-2xl">
+          <InlineErrorBanner message={error} />
+        </div>
+      )}
 
       <div className="space-y-8 max-w-2xl">
         {/* Token costs */}

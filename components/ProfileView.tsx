@@ -10,7 +10,9 @@ interface ProfileViewProps {
   onGoShop: () => void;
   onUpdateAlbum: (newAlbum: string[]) => void;
   onUpdateProfile: (updates: Partial<User>) => void;
-  onPurchaseBadge?: (tier: BadgeTier) => boolean;
+  onPurchaseBadge?: (tier: BadgeTier) => Promise<boolean>;
+  /** Claim a badge earned through gifts (checked by the server). */
+  onClaimBadge?: (tier: BadgeTier) => Promise<boolean>;
   onLogout?: () => void;
   /** When true, show that profile fields are backed by a server account (Supabase). */
   cloudAccountActive?: boolean;
@@ -47,6 +49,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   onUpdateAlbum, 
   onUpdateProfile,
   onPurchaseBadge,
+  onClaimBadge,
   onLogout,
   cloudAccountActive = false,
   onNavigateToExploreFilters,
@@ -195,8 +198,9 @@ const ProfileView: React.FC<ProfileViewProps> = ({
     if (tier === 'none') return;
     const badgeInfo = getBadges().find(b => b.id === tier);
     if (!badgeInfo || badgeInfo.tokenCost === 0) return;
-    const success = onPurchaseBadge?.(tier);
-    if (success) setShowBadgeShop(false);
+    void onPurchaseBadge?.(tier).then((success) => {
+      if (success) setShowBadgeShop(false);
+    });
   };
 
   const currentBadge = getBadges().find(b => b.id === (user.badgeTier || 'none'));
@@ -941,7 +945,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                     ) : canEarn ? (
                       <button 
                         type="button"
-                        onClick={() => { onUpdateProfile({ badgeTier: badge.id }); setShowBadgeShop(false); }}
+                        onClick={() => {
+                          if (onClaimBadge) {
+                            void onClaimBadge(badge.id).then((ok) => ok && setShowBadgeShop(false));
+                          } else {
+                            onUpdateProfile({ badgeTier: badge.id });
+                            setShowBadgeShop(false);
+                          }
+                        }}
                         className="text-xs font-bold text-emerald-600 hover:underline"
                       >
                         Claim Free

@@ -1,4 +1,5 @@
 import type { UserAccountRow } from '../models/supabase';
+import type { SpendRequest } from '../types';
 import { SupabaseTable } from '../models/supabase';
 import { getSupabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { devError } from '../lib/devLog';
@@ -85,27 +86,52 @@ export async function bootstrapWallet(userId: string, starterIfZero: number): Pr
   return fetchUserWallet(userId);
 }
 
-/** Spends tokens via `wallet-action` Edge Function (service_role → wallet_apply_delta). */
-export async function spendTokens(_userId: string, amount: number): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
+export type SpendResult =
+  | { ok: true; tokenBalance: number; charged: number; badgeTier?: string }
+  | { ok: false; error: 'insufficient_tokens' | 'feature_disabled' | 'rate_limited' | 'not_eligible' | 'failed' };
+
+/**
+ * Spend tokens for a feature. The server prices it from platform_settings, charges the wallet
+ * and, for gifts, credits the recipient's earnings, all before this resolves.
+ */
+export async function spendForPurpose(req: SpendRequest): Promise<SpendResult> {
+  if (!isSupabaseConfigured()) return { ok: false, error: 'failed' };
   const { data, error } = await getSupabase().functions.invoke('wallet-action', {
     body: {
-      action: 'spend_tokens',
-      amount: Math.max(0, Math.round(amount)),
+      action: 'spend',
+      purpose: req.purpose,
+      gift_id: req.giftId,
+      recipient_id: req.recipientId,
+      tier_id: req.tierId,
+      badge_id: req.badgeId,
+      context: req.context,
     },
   });
+  let body = data as { ok?: boolean; error?: string; token_balance?: number; charged?: number; badge_tier?: string } | null;
   if (error) {
-    devError('wallet-action:spend_tokens', error);
-    trackFailure('rpc', 'wallet_action_spend_tokens', error);
-    return false;
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') body = (await ctx.json()) as typeof body;
+    } catch {
+      body = null;
+    }
   }
-  const parsed = parseWalletRpc((data as { data?: unknown } | null)?.data ?? data);
-  if (!parsed.ok) {
-    console.warn('wallet-action:spend_tokens', parsed.error, data);
-    trackFailure('rpc', 'wallet_action_spend_tokens_parse', parsed.error ?? 'rpc_parse_failed');
-    return false;
+  if (body?.ok) {
+    return {
+      ok: true,
+      tokenBalance: Number(body.token_balance ?? 0),
+      charged: Number(body.charged ?? 0),
+      badgeTier: body.badge_tier,
+    };
   }
-  return true;
+  const code = body?.error;
+  if (code !== 'insufficient_tokens') {
+    trackFailure('rpc', `wallet_spend_${req.purpose}`, error ?? code ?? 'spend_failed');
+  }
+  if (code === 'insufficient_tokens' || code === 'feature_disabled' || code === 'rate_limited' || code === 'not_eligible') {
+    return { ok: false, error: code };
+  }
+  return { ok: false, error: 'failed' };
 }
 
 /** Cash out request via `wallet-action` → `request_cashout` (JWT); earnings debited server-side. */

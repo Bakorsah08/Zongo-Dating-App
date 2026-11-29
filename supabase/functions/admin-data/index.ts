@@ -163,6 +163,7 @@ function cleanMonetization(raw: unknown): Json | null {
     vipBadgesEnabled: b('vipBadgesEnabled'),
     creatorCashoutEnabled: b('creatorCashoutEnabled'),
     creatorRevenueSharePercent: clampInt(r.creatorRevenueSharePercent, 0, 100, 70),
+    earningsPointsPerToken: Math.min(1000, Math.max(0, Math.round(Number(r.earningsPointsPerToken ?? 1) * 100) / 100 || 0)),
   };
 }
 

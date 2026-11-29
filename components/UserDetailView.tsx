@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { User } from '../types';
+import { User, type SpendTokensFn } from '../types';
 import { getBadges, getMonetizationSettings } from '../data';
 import BackButton from './BackButton';
 
@@ -8,7 +8,8 @@ interface UserDetailViewProps {
   onBack: () => void;
   onChat: (user: User) => void;
   onLive: (user: User) => void;
-  deductTokens?: (amount: number) => boolean;
+  /** Resolves true once the server has charged for the Super Like. */
+  spendTokens?: SpendTokensFn;
   onGoToTokenShop?: () => void;
   isFollowing?: boolean;
   onFollowToggle?: () => void;
@@ -25,8 +26,7 @@ const UserDetailView: React.FC<UserDetailViewProps> = ({
   onBack,
   onChat,
   onLive,
-  deductTokens,
-  onGoToTokenShop,
+  spendTokens,
   isFollowing = false,
   onFollowToggle,
   onFollowUser,
@@ -71,12 +71,10 @@ const UserDetailView: React.FC<UserDetailViewProps> = ({
       onFollowUser?.(user.id);
       onSuperLikeSuccess?.(user);
     };
-    if (deductTokens && superLikeTokens > 0) {
-      if (deductTokens(superLikeTokens)) {
-        markSuperLikedAndFollow();
-      } else {
-        onGoToTokenShop?.();
-      }
+    if (spendTokens && superLikeTokens > 0) {
+      void spendTokens({ purpose: 'super_like', recipientId: user.id, context: 'profile' }).then((ok) => {
+        if (ok) markSuperLikedAndFollow();
+      });
     } else {
       markSuperLikedAndFollow();
     }

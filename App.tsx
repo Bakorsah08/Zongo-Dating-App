@@ -9,8 +9,10 @@ import {
   type ExploreCarouselAd,
   type TokenPackage,
   type UserAdSubmission,
+  type SpendRequest,
+  type SpendTokensFn,
 } from './types';
-import { getUsers, getBadges, getMonetizationSettings } from './data';
+import { getUsers, getBadges, getGifts, getMonetizationSettings } from './data';
 import { adminStore } from './admin/store';
 import { getAppSession, setAppSession, setAppSessionGender, clearAppSession } from './appSession';
 import { isSupabaseConfigured, getSupabase } from './lib/supabaseClient';
@@ -23,7 +25,7 @@ import {
 } from './services/supabaseProfile';
 import {
   bootstrapWallet,
-  spendTokens,
+  spendForPurpose,
   cashOutWallet,
   fetchUserWallet,
 } from './services/supabaseWallet';
@@ -51,7 +53,6 @@ import {
 import { fetchLiveCarouselAdsFromDb } from './services/supabaseCarousel';
 import { fetchUserPreferencesFromDb, upsertUserPreferencesDb } from './services/supabaseUserPreferences';
 import { insertUserAdSubmissionDb, fetchUserAdSubmissionsFromDb } from './services/supabaseUserAds';
-import { recordGiftEvent } from './services/supabaseGifts';
 import { uploadChatMedia as uploadChatMediaToStorage } from './services/supabaseStorage';
 import { trackFailure, trackRealtimeStatus } from './services/monitoring';
 import { fetchActiveTokenPackagesFromDb } from './services/supabaseTokenPackages';
@@ -272,6 +273,7 @@ const App: React.FC = () => {
   const [userAdSubmissionsTick, setUserAdSubmissionsTick] = useState(0);
   const [notifPanelOpen, setNotifPanelOpen] = useState(false);
   const [superLikeToast, setSuperLikeToast] = useState<string | null>(null);
+  const [walletToast, setWalletToast] = useState<string | null>(null);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>(() => getPrivacyPreferences().blockedUserIds);
   const [exploreFilterSignal, setExploreFilterSignal] = useState(0);
   const [prefsTick, setPrefsTick] = useState(0);
@@ -717,35 +719,90 @@ const App: React.FC = () => {
     }
   };
 
-  const handlePurchaseBadge = (tier: import('./types').BadgeTier): boolean => {
+  const handlePurchaseBadge = async (tier: import('./types').BadgeTier): Promise<boolean> => {
     const badge = getBadges().find((b) => b.id === tier);
     if (!badge || badge.tokenCost === 0) return false;
-    if (state.tokens >= badge.tokenCost) {
-      setState((prev) => {
-        const next = prev.tokens - badge.tokenCost;
-        if (supabaseEnabled && sbSession?.user?.id) void spendTokens(sbSession.user.id, badge.tokenCost);
-        return {
-          ...prev,
-          tokens: next,
-          currentUser: { ...prev.currentUser, badgeTier: tier },
-        };
-      });
-      return true;
-    }
-    setView(View.TOKEN_SHOP);
-    return false;
+    const ok = await spendTokensFor({ purpose: 'badge_purchase', badgeId: tier, context: 'profile' });
+    if (ok) setState((prev) => ({ ...prev, currentUser: { ...prev.currentUser, badgeTier: tier } }));
+    return ok;
   };
 
-  const deductTokens = (amount: number): boolean => {
-    if (state.tokens && state.tokens >= amount) {
-      setState((prev) => {
-        const next = (prev.tokens || 0) - amount;
-        if (supabaseEnabled && sbSession?.user?.id) void spendTokens(sbSession.user.id, amount);
-        return { ...prev, tokens: next };
-      });
+  /** Free badge for creators whose lifetime earnings reach the badge's threshold (checked server-side). */
+  const handleClaimBadge = async (tier: import('./types').BadgeTier): Promise<boolean> => {
+    const ok = await spendTokensFor({ purpose: 'badge_claim', badgeId: tier, context: 'profile' });
+    if (ok) setState((prev) => ({ ...prev, currentUser: { ...prev.currentUser, badgeTier: tier } }));
+    return ok;
+  };
+
+  /** Local price of a spend, for the demo-mode balance and a quick check before calling the server. */
+  const localCost = (req: SpendRequest): number => {
+    const m = getMonetizationSettings();
+    switch (req.purpose) {
+      case 'gift':
+        return getGifts().find((g) => g.id === req.giftId)?.value ?? 0;
+      case 'super_like':
+        return m.superLikeTokens;
+      case 'live_entry':
+        return m.liveStreamEntryTokens;
+      case 'video_call_start':
+      case 'audio_call':
+        return m.videoCallTokens;
+      case 'video_call_tick':
+        return m.videoCallPerIntervalTokens;
+      case 'explore_ad':
+        return m.userAdDurationTiers.find((t) => t.id === req.tierId)?.tokenCost ?? 0;
+      case 'badge_purchase':
+        return getBadges().find((b) => b.id === req.badgeId)?.tokenCost ?? 0;
+      default:
+        return 0;
+    }
+  };
+
+  const tokensRef = useRef(state.tokens);
+  tokensRef.current = state.tokens;
+
+  const showWalletToast = (text: string) => {
+    setWalletToast(text);
+    window.setTimeout(() => setWalletToast(null), 4500);
+  };
+
+  /**
+   * Spend tokens for a feature. With Supabase the server prices and charges it first; the
+   * feature only starts once this resolves true. Demo mode uses the local balance.
+   */
+  const spendTokensFor: SpendTokensFn = async (req) => {
+    const cost = localCost(req);
+    if (cost > 0 && (tokensRef.current ?? 0) < cost) {
+      setView(View.TOKEN_SHOP);
+      return false;
+    }
+    if (!supabaseEnabled || !sbSession?.user?.id) {
+      if (cost > 0) {
+        tokensRef.current = (tokensRef.current ?? 0) - cost;
+        setState((prev) => ({ ...prev, tokens: (prev.tokens || 0) - cost }));
+      }
       return true;
     }
-    setView(View.TOKEN_SHOP);
+    const r = await spendForPurpose(req);
+    if (r.ok === true) {
+      tokensRef.current = r.tokenBalance;
+      setState((prev) => ({ ...prev, tokens: r.tokenBalance }));
+      return true;
+    }
+    if (r.error === 'insufficient_tokens') {
+      void fetchUserWallet(sbSession.user.id).then((w) => {
+        if (w) setState((prev) => ({ ...prev, tokens: w.token_balance }));
+      });
+      setView(View.TOKEN_SHOP);
+    } else if (r.error === 'feature_disabled') {
+      showWalletToast('This feature is switched off right now.');
+    } else if (r.error === 'rate_limited') {
+      showWalletToast('You are sending gifts too quickly. Wait a moment and try again.');
+    } else if (r.error === 'not_eligible') {
+      showWalletToast('You have not earned enough yet for this badge.');
+    } else {
+      showWalletToast('That did not go through and no tokens were taken. Check your connection and try again.');
+    }
     return false;
   };
 
@@ -874,12 +931,12 @@ const App: React.FC = () => {
     const tier = settings.userAdDurationTiers.find((t) => t.id === payload.tierId);
     if (!tier) return { success: false, error: 'Invalid ad option.' };
     const cost = tier.tokenCost;
-    if (!deductTokens(cost)) return { success: false, error: 'Not enough tokens.' };
+    if ((tokensRef.current ?? 0) < cost) return { success: false, error: 'Not enough tokens.' };
 
     if (supabaseEnabled && sbSession?.user?.id) {
+      // The server charges the option's price and saves the ad together.
       const ins = await insertUserAdSubmissionDb(sbSession.user.id, {
-        durationDays: payload.durationDays,
-        tokensPaid: cost,
+        tierId: payload.tierId,
         title: payload.title,
         subtitle: payload.subtitle,
         badgeLabel: payload.badgeLabel,
@@ -889,16 +946,18 @@ const App: React.FC = () => {
         linkUrl: payload.linkUrl,
         displayDurationSec: payload.displayDurationSec,
       });
-      if (ins.ok === false) {
-        addTokens(cost);
-        return { success: false, error: ins.error };
-      }
+      const wallet = await fetchUserWallet(sbSession.user.id);
+      if (wallet) setState((prev) => ({ ...prev, tokens: wallet.token_balance }));
+      if (ins.ok === false) return { success: false, error: ins.error };
       const refreshed = await fetchUserAdSubmissionsFromDb(sbSession.user.id);
       setCloudUserAdSubmissions(refreshed);
       setUserAdSubmissionsTick((t) => t + 1);
       return { success: true };
     }
 
+    if (!(await spendTokensFor({ purpose: 'explore_ad', tierId: payload.tierId }))) {
+      return { success: false, error: 'Not enough tokens.' };
+    }
     const r = adminStore.submitUserAdSubmission({
       ...payload,
       userId: state.currentUser.id,
@@ -921,15 +980,29 @@ const App: React.FC = () => {
     });
   };
 
-  const handleCashOut = (amount: number) => {
+  /** Request a cash-out. With Supabase the server takes the amount from earnings first. */
+  const handleCashOut = async (amount: number) => {
     if (!state.currentUser) return;
     const id = state.currentUser.id;
+    if (supabaseEnabled && sbSession?.user?.id === id) {
+      const ok = await cashOutWallet(sbSession.user.id, amount);
+      const wallet = await fetchUserWallet(sbSession.user.id);
+      if (wallet) {
+        setState((prev) => ({
+          ...prev,
+          currentUser: { ...prev.currentUser, earnings: wallet.earnings, transferredOut: wallet.transferred_out },
+        }));
+      }
+      showWalletToast(
+        ok
+          ? 'Cash-out requested. You will be notified when it has been reviewed.'
+          : 'Your cash-out request did not go through. Nothing was taken from your earnings.'
+      );
+      return;
+    }
     const newEarnings = (state.currentUser.earnings ?? 0) - amount;
     const newTransferredOut = (state.currentUser.transferredOut ?? 0) + amount;
     adminStore.updateUser(id, { earnings: newEarnings, transferredOut: newTransferredOut });
-    if (supabaseEnabled && sbSession?.user?.id === id) {
-      void cashOutWallet(sbSession.user.id, amount);
-    }
     setState((prev) => ({
       ...prev,
       currentUser: { ...prev.currentUser, earnings: newEarnings, transferredOut: newTransferredOut },
@@ -1166,26 +1239,16 @@ const App: React.FC = () => {
             onDismissThreadSetupError={() => setChatThreadError(null)}
             onVideoCall={() => setView(View.VIDEO_CALL)}
             onAudioCall={() => {
-              const cost = getMonetizationSettings().videoCallTokens;
-              if (!deductTokens(cost)) return;
-              window.alert(`Calling ${state.selectedChatPartner!.name} — audio…`);
+              const name = state.selectedChatPartner!.name;
+              void spendTokensFor({ purpose: 'audio_call', recipientId: state.selectedChatPartner!.id }).then(
+                (ok) => ok && showWalletToast(`Calling ${name}, audio only…`)
+              );
             }}
             onViewProfile={() => openUserDetail(state.selectedChatPartner!)}
-            deductTokens={deductTokens}
+            spendTokens={spendTokensFor}
             uploadChatMedia={
               supabaseEnabled && sbSession?.user?.id
                 ? (blob, mime) => uploadChatMediaToStorage(sbSession.user.id, blob, mime)
-                : undefined
-            }
-            onGiftRecorded={
-              supabaseEnabled && sbSession?.user?.id
-                ? (gift, partnerId) => {
-                    void recordGiftEvent(sbSession.user.id, partnerId, {
-                      id: gift.id,
-                      name: gift.name,
-                      value: gift.value,
-                    });
-                  }
                 : undefined
             }
           />
@@ -1195,7 +1258,7 @@ const App: React.FC = () => {
           <VideoCallView 
             partner={state.selectedChatPartner} 
             onEnd={() => setView(View.CHAT_ROOM)} 
-            deductTokens={deductTokens}
+            spendTokens={spendTokensFor}
             tokens={state.tokens!}
           />
         ) : null;
@@ -1221,7 +1284,7 @@ const App: React.FC = () => {
                 selectedLiveHost: undefined,
               }))
             }
-            deductTokens={deductTokens}
+            spendTokens={spendTokensFor}
             onViewProfile={(user) => openUserDetail(user)}
             onSwitchMain={(user) => {
               const idx = participants.findIndex(p => p.id === user.id);
@@ -1255,7 +1318,7 @@ const App: React.FC = () => {
                 liveHostBroadcastMedia: undefined,
               }))
             }
-            deductTokens={deductTokens} 
+            spendTokens={spendTokensFor}
             onReceiveGift={addEarnings}
             onAddGuest={(user) => {
               const current = state.liveStreamParticipants || [hostUser];
@@ -1306,6 +1369,7 @@ const App: React.FC = () => {
             onUpdateAlbum={handleUpdateAlbum}
             onUpdateProfile={handleUpdateProfile}
             onPurchaseBadge={handlePurchaseBadge}
+            onClaimBadge={supabaseEnabled ? handleClaimBadge : undefined}
             cloudAccountActive={supabaseEnabled}
             onLogout={() => void handleAppLogout()}
             onNavigateToExploreFilters={() => {
@@ -1328,7 +1392,7 @@ const App: React.FC = () => {
             onBack={() => setView(state.profileReturnView ?? View.EXPLORE)} 
             onChat={openChat} 
             onLive={openLive}
-            deductTokens={deductTokens}
+            spendTokens={spendTokensFor}
             onGoToTokenShop={() => setView(View.TOKEN_SHOP)}
             isFollowing={state.followingIds.includes(state.selectedUserForDetail.id)}
             onFollowToggle={() => toggleFollow(state.selectedUserForDetail!.id)}
@@ -1410,6 +1474,16 @@ const App: React.FC = () => {
         >
           <div className="rounded-2xl border border-pink-300/80 bg-gradient-to-r from-pink-600 to-rose-600 px-4 py-3 text-center text-sm font-bold text-white shadow-lg">
             {superLikeToast}
+          </div>
+        </div>
+      ) : null}
+      {walletToast ? (
+        <div
+          className="pointer-events-none fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] w-full max-w-md -translate-x-1/2 px-4"
+          role="status"
+        >
+          <div className="rounded-2xl border border-zinc-300 bg-zinc-900 px-4 py-3 text-center text-sm font-semibold text-white shadow-lg">
+            {walletToast}
           </div>
         </div>
       ) : null}

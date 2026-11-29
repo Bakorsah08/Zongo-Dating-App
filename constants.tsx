@@ -253,6 +253,7 @@ export const DEFAULT_MONETIZATION_SETTINGS: MonetizationSettings = {
   vipBadgesEnabled: true,
   creatorCashoutEnabled: true,
   creatorRevenueSharePercent: 70,
+  earningsPointsPerToken: 1,
 };
 
 export const GIFTS: Gift[] = [

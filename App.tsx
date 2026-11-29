@@ -64,6 +64,8 @@ import LandingPage from './components/LandingPage';
 import GenderSelectPage from './components/GenderSelectPage';
 import AgeGatePage from './components/AgeGatePage';
 import ReportSheet from './components/ReportSheet';
+import DeleteAccountSheet from './components/DeleteAccountSheet';
+import { deleteMyAccount } from './services/accountDeletion';
 import { submitReport, type ReportReason, type ReportTarget } from './services/supabaseReports';
 import { fetchAgeStatus, confirmBirthdate, type AgeStatus } from './services/supabaseAgeGate';
 import ChatListView, { type ChatInboxRow } from './components/ChatListView';
@@ -283,6 +285,7 @@ const App: React.FC = () => {
   const [superLikeToast, setSuperLikeToast] = useState<string | null>(null);
   const [walletToast, setWalletToast] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>(() => getPrivacyPreferences().blockedUserIds);
   const [exploreFilterSignal, setExploreFilterSignal] = useState(0);
   const [prefsTick, setPrefsTick] = useState(0);
@@ -1435,6 +1438,7 @@ const App: React.FC = () => {
             onClaimBadge={supabaseEnabled ? handleClaimBadge : undefined}
             cloudAccountActive={supabaseEnabled}
             onLogout={() => void handleAppLogout()}
+            onDeleteAccount={supabaseEnabled ? () => setDeleteOpen(true) : undefined}
             onNavigateToExploreFilters={() => {
               setExploreFilterSignal((n) => n + 1);
               setView(View.EXPLORE);
@@ -1539,6 +1543,18 @@ const App: React.FC = () => {
             {superLikeToast}
           </div>
         </div>
+      ) : null}
+      {deleteOpen ? (
+        <DeleteAccountSheet
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={async () => {
+            const r = await deleteMyAccount();
+            if ('error' in r) return r.error;
+            setDeleteOpen(false);
+            await handleAppLogout();
+            return null;
+          }}
+        />
       ) : null}
       {reportTarget ? (
         <ReportSheet target={reportTarget} onSubmit={handleReportSubmit} onClose={() => setReportTarget(null)} />

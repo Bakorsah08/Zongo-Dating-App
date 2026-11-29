@@ -14,6 +14,8 @@ interface ProfileViewProps {
   /** Claim a badge earned through gifts (checked by the server). */
   onClaimBadge?: (tier: BadgeTier) => Promise<boolean>;
   onLogout?: () => void;
+  /** Opens the permanent account deletion flow. */
+  onDeleteAccount?: () => void;
   /** When true, show that profile fields are backed by a server account (Supabase). */
   cloudAccountActive?: boolean;
   /** Opens Explore with the filter sheet (Discovery preferences). */
@@ -51,6 +53,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   onPurchaseBadge,
   onClaimBadge,
   onLogout,
+  onDeleteAccount,
   cloudAccountActive = false,
   onNavigateToExploreFilters,
   onPreferencesChanged,
@@ -843,6 +846,11 @@ const ProfileView: React.FC<ProfileViewProps> = ({
         <button onClick={onLogout} className="w-full py-4 text-sm font-bold text-red-600">
           Log Out
         </button>
+        {onDeleteAccount && (
+          <button type="button" onClick={onDeleteAccount} className="-mt-2 w-full py-3 text-xs font-semibold text-zinc-500 underline">
+            Delete account
+          </button>
+        )}
       </div>
       
       {/* Album Photo Selector Modal */}

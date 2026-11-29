@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { User, Message, Gift } from '../types';
+import { User, Message, Gift, type SpendTokensFn } from '../types';
 import { generateChatResponse } from '../services/geminiService';
 import { getGifts, getMonetizationSettings } from '../data';
 import {
@@ -23,7 +23,8 @@ interface ChatRoomViewProps {
   /** Voice-only call (tokens deducted in parent when applicable). */
   onAudioCall: () => void;
   onViewProfile: () => void;
-  deductTokens: (amount: number) => boolean;
+  /** Resolves true once the gift has been paid for. */
+  spendTokens: SpendTokensFn;
   /** Upload to Supabase Storage; returns object path for persisted media in `cloudChat` threads. */
   uploadChatMedia?: (blob: Blob, mimeType?: string) => Promise<string | null>;
   /** Persist gift to `gift_events` after tokens are deducted. */
@@ -49,7 +50,7 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
   onVideoCall,
   onAudioCall,
   onViewProfile,
-  deductTokens,
+  spendTokens,
   uploadChatMedia,
   onGiftRecorded,
   threadSetupError = null,
@@ -167,8 +168,14 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
     };
   }, []);
 
-  const handleSendGift = (gift: Gift) => {
-    if (!deductTokens(gift.value)) return;
+  const [giftSending, setGiftSending] = useState(false);
+
+  const handleSendGift = async (gift: Gift) => {
+    if (giftSending) return;
+    setGiftSending(true);
+    const ok = await spendTokens({ purpose: 'gift', giftId: gift.id, recipientId: partner.id, context: 'chat' });
+    setGiftSending(false);
+    if (!ok) return;
     onGiftRecorded?.(gift, partner.id);
     setShowGiftPicker(false);
     const line: Message = {
@@ -765,7 +772,7 @@ const ChatRoomView: React.FC<ChatRoomViewProps> = ({
                 <button
                   key={gift.id}
                   type="button"
-                  onClick={() => handleSendGift(gift)}
+                  onClick={() => void handleSendGift(gift)}
                   className="flex flex-col items-center gap-1 rounded-2xl border border-zinc-100 bg-zinc-50 py-3 transition-all hover:border-pink-200 hover:bg-pink-50/40 active:scale-95"
                 >
                   <span className="text-2xl">{gift.icon}</span>

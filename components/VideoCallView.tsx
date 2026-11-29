@@ -1,7 +1,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { GoogleGenAI, Modality } from "@google/genai";
-import { User } from '../types';
+import { User, type SpendTokensFn } from '../types';
 import { getMonetizationSettings } from '../data';
 import { encode, decode, decodeAudioData } from '../services/geminiService';
 import { trackFailure } from '../services/monitoring';
@@ -52,12 +52,14 @@ function MicStrokeIcon({ className, muted }: { className?: string; muted?: boole
 interface VideoCallViewProps {
   partner: User;
   onEnd: () => void;
-  deductTokens: (amount: number) => boolean;
+  /** Resolves true once the server has charged for the call or the next call interval. */
+  spendTokens: SpendTokensFn;
   tokens: number;
 }
 
-const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, deductTokens, tokens }) => {
-  const { videoCallTokens } = getMonetizationSettings();
+const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, spendTokens, tokens }) => {
+  const spendRef = useRef(spendTokens);
+  spendRef.current = spendTokens;
   const [isCalling, setIsCalling] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
@@ -83,11 +85,14 @@ const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, deductTok
 
     const startCall = async () => {
       if (!billedOpeningRef.current) {
-        if (!deductTokens(videoCallTokens)) {
+        billedOpeningRef.current = true;
+        const paid = await spendRef.current({ purpose: 'video_call_start', recipientId: partner.id });
+        if (!active) return;
+        if (!paid) {
+          billedOpeningRef.current = false;
           onEnd();
           return;
         }
-        billedOpeningRef.current = true;
       }
 
       try {
@@ -267,28 +272,37 @@ const VideoCallView: React.FC<VideoCallViewProps> = ({ partner, onEnd, deductTok
   }, [partner.isAI, isCalling]);
 
 
-  // Billing logic effect
+  // Billing: count down 10 seconds, then charge the next interval on the server.
   useEffect(() => {
     if (!isCalling) {
       billingIntervalRef.current = window.setInterval(() => {
-        setCountdown(prev => {
-          if (prev <= 1) {
-            const intervalCost = getMonetizationSettings().videoCallPerIntervalTokens;
-            if (intervalCost <= 0 || deductTokens(intervalCost)) {
-              return 10;
-            }
-            setError("Call ended due to insufficient tokens.");
-            setTimeout(onEnd, 2000);
-            return 0;
-          }
-          return prev - 1;
-        });
+        setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
       }, 1000);
     }
     return () => {
       if (billingIntervalRef.current) clearInterval(billingIntervalRef.current);
     };
-  }, [isCalling, deductTokens, onEnd]);
+  }, [isCalling]);
+
+  const chargingRef = useRef(false);
+  useEffect(() => {
+    if (isCalling || countdown !== 0 || chargingRef.current) return;
+    const intervalCost = getMonetizationSettings().videoCallPerIntervalTokens;
+    if (intervalCost <= 0) {
+      setCountdown(10);
+      return;
+    }
+    chargingRef.current = true;
+    void spendRef.current({ purpose: 'video_call_tick', recipientId: partner.id }).then((ok) => {
+      chargingRef.current = false;
+      if (ok) {
+        setCountdown(10);
+        return;
+      }
+      setError('Call ended due to insufficient tokens.');
+      setTimeout(onEnd, 2000);
+    });
+  }, [countdown, isCalling, onEnd, partner.id]);
 
   if (error && isCalling) {
     return (

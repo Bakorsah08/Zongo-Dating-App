@@ -192,4 +192,31 @@ export interface MonetizationSettings {
   vipBadgesEnabled: boolean;
   creatorCashoutEnabled: boolean;
   creatorRevenueSharePercent: number;
+  /** Earnings points a creator gets per gifted token, before the revenue share (100 points = US$1). */
+  earningsPointsPerToken: number;
 }
+
+/** What a token spend is for. The server looks up the price, so the app never sends an amount. */
+export type SpendPurpose =
+  | 'gift'
+  | 'super_like'
+  | 'live_entry'
+  | 'video_call_start'
+  | 'video_call_tick'
+  | 'audio_call'
+  | 'explore_ad'
+  | 'badge_purchase'
+  | 'badge_claim';
+
+export interface SpendRequest {
+  purpose: SpendPurpose;
+  giftId?: string;
+  /** Profile receiving a gift; only real members earn from it. */
+  recipientId?: string;
+  tierId?: string;
+  badgeId?: string;
+  context?: 'chat' | 'live' | 'profile';
+}
+
+/** Resolves true once the server has charged the tokens (or, in demo mode, the local balance). */
+export type SpendTokensFn = (req: SpendRequest) => Promise<boolean>;

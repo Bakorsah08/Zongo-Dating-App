@@ -314,6 +314,24 @@ const MonetizationPage: React.FC = () => {
             />
             <p className="text-xs text-zinc-500 mt-1">Platform keeps the remainder. Used when cash-out is enabled.</p>
           </div>
+          <div className="mt-4">
+            <label htmlFor="earnings-per-token" className="block text-zinc-500 text-sm mb-1">
+              Earnings points per gifted token
+            </label>
+            <input
+              id="earnings-per-token"
+              type="number"
+              min={0}
+              step={0.1}
+              value={settings.earningsPointsPerToken ?? 1}
+              onChange={(e) => handleSave({ earningsPointsPerToken: Math.max(0, Number(e.target.value) || 0) })}
+              className="w-full px-4 py-2 bg-zinc-200 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-white max-w-xs"
+            />
+            <p className="text-xs text-zinc-500 mt-1">
+              100 points = $1. A {settings.earningsPointsPerToken ?? 1}-point rate with a {settings.creatorRevenueSharePercent}% share gives
+              creators ${(((settings.earningsPointsPerToken ?? 1) * settings.creatorRevenueSharePercent) / 100 / 100).toFixed(4)} per gifted token.
+            </p>
+          </div>
         </section>
       </div>
     </div>

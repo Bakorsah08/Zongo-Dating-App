@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getGifts, getUsers, getMonetizationSettings } from '../data';
-import { User, Gift } from '../types';
+import { User, Gift, type SpendTokensFn } from '../types';
 
 interface Particle {
   id: number;
@@ -27,7 +27,8 @@ interface LiveStreamViewProps {
   host: User;
   participants?: User[];
   onEnd: () => void;
-  deductTokens: (amount: number) => boolean;
+  /** Resolves true once the server has charged for entry or a gift. */
+  spendTokens: SpendTokensFn;
   isHost?: boolean;
   onReceiveGift?: (amount: number) => void;
   onViewProfile?: (user: User) => void;
@@ -122,7 +123,7 @@ const LiveStreamView: React.FC<LiveStreamViewProps> = ({
   host,
   participants: participantsProp,
   onEnd,
-  deductTokens,
+  spendTokens,
   isHost,
   onReceiveGift,
   onViewProfile,
@@ -324,10 +325,14 @@ const LiveStreamView: React.FC<LiveStreamViewProps> = ({
   const viewerGifts = getGifts();
   const showViewerGiftStrip = !isHost && giftingEnabled && viewerGifts.length > 0;
 
-  const handleJoin = () => {
-    if (deductTokens(liveEntryCost)) {
-      setHasJoined(true);
-    }
+  const [paying, setPaying] = useState(false);
+
+  const handleJoin = async () => {
+    if (paying) return;
+    setPaying(true);
+    const ok = await spendTokens({ purpose: 'live_entry', recipientId: host.id, context: 'live' });
+    setPaying(false);
+    if (ok) setHasJoined(true);
   };
 
   const handleSendMessage = () => {
@@ -339,8 +344,12 @@ const LiveStreamView: React.FC<LiveStreamViewProps> = ({
     setMessageInput('');
   };
 
-  const handleSendGift = (gift: Gift) => {
-    if (deductTokens(gift.value)) {
+  const handleSendGift = async (gift: Gift) => {
+    if (paying) return;
+    setPaying(true);
+    const ok = await spendTokens({ purpose: 'gift', giftId: gift.id, recipientId: host.id, context: 'live' });
+    setPaying(false);
+    if (ok) {
       setHostEarnings((prev) => prev + gift.value);
       setComments((prev) => [
         ...prev.slice(-19),
@@ -468,7 +477,7 @@ const LiveStreamView: React.FC<LiveStreamViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={handleJoin}
+              onClick={() => void handleJoin()}
               className="w-full gradient-pink py-3.5 rounded-xl font-bold text-white shadow-lg shadow-pink-900/40 active:scale-[0.98] transition-transform"
             >
               Join live
@@ -805,7 +814,7 @@ const LiveStreamView: React.FC<LiveStreamViewProps> = ({
                   key={gift.id}
                   type="button"
                   role="listitem"
-                  onClick={() => handleSendGift(gift)}
+                  onClick={() => void handleSendGift(gift)}
                   className="flex w-[2.65rem] min-w-[2.65rem] shrink-0 flex-col items-center gap-0 rounded-lg border-0 bg-transparent px-0 py-1.5 transition-transform active:scale-95"
                   aria-label={`Send ${gift.name}, ${gift.value} tokens`}
                 >
@@ -1011,7 +1020,7 @@ const LiveStreamView: React.FC<LiveStreamViewProps> = ({
                 <button
                   key={gift.id}
                   type="button"
-                  onClick={() => handleSendGift(gift)}
+                  onClick={() => void handleSendGift(gift)}
                   className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-zinc-900/50 border-0 hover:bg-zinc-800 transition-all active:scale-90"
                 >
                   <span className="text-3xl">{gift.icon}</span>

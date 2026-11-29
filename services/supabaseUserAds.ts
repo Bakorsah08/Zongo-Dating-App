@@ -39,11 +39,14 @@ export async function fetchUserAdSubmissionsFromDb(userId: string): Promise<User
   return ((data ?? []) as UserAdSubmissionRow[]).map(rowToSubmission);
 }
 
+/**
+ * Submit an Explore ad. The server charges the selected option's price and records the
+ * submission in one step (wallet-action → submit_ad), so the app never sets tokens_paid.
+ */
 export async function insertUserAdSubmissionDb(
-  userId: string,
+  _userId: string,
   payload: {
-    durationDays: number;
-    tokensPaid: number;
+    tierId: string;
     title: string;
     subtitle: string;
     badgeLabel: string;
@@ -53,30 +56,30 @@ export async function insertUserAdSubmissionDb(
     linkUrl: string;
     displayDurationSec: number;
   }
-): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; id: string; tokenBalance?: number } | { ok: false; error: string; insufficient?: boolean }> {
   if (!isSupabaseConfigured()) return { ok: false, error: 'Supabase not configured' };
-  const { data, error } = await getSupabase()
-    .from(SupabaseTable.userAdSubmissions)
-    .insert({
-      user_id: userId,
-      status: 'pending',
-      title: payload.title.trim(),
-      subtitle: payload.subtitle.trim(),
-      badge_label: payload.badgeLabel.trim() || 'Promo',
-      image_url: payload.imageUrl.trim(),
-      image_data_url: payload.imageDataUrl.trim(),
-      background_color: payload.backgroundColor.trim(),
-      link_url: payload.linkUrl.trim(),
-      display_duration_sec: Math.min(120, Math.max(3, Math.round(payload.displayDurationSec) || 8)),
-      duration_days: payload.durationDays,
-      tokens_paid: payload.tokensPaid,
-    })
-    .select('id')
-    .single();
+  const { tierId, ...ad } = payload;
+  const { data, error } = await getSupabase().functions.invoke('wallet-action', {
+    body: { action: 'submit_ad', tier_id: tierId, ad },
+  });
+  let body = data as { ok?: boolean; error?: string; id?: string; token_balance?: number } | null;
   if (error) {
-    devError('insertUserAdSubmissionDb', error);
-    return { ok: false, error: error.message };
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') body = (await ctx.json()) as typeof body;
+    } catch {
+      body = null;
+    }
   }
-  if (!data?.id) return { ok: false, error: 'No id returned' };
-  return { ok: true, id: data.id as string };
+  if (body?.ok && body.id) return { ok: true, id: body.id, tokenBalance: body.token_balance };
+  devError('insertUserAdSubmissionDb', error ?? body);
+  const code = body?.error ?? 'failed';
+  const text: Record<string, string> = {
+    insufficient_tokens: 'Not enough tokens for this ad option.',
+    unknown_ad_option: 'That ad option is no longer available. Pick another one.',
+    missing_title: 'Add a title for your ad.',
+    invalid_image: 'The ad image could not be read. Try another image.',
+    ad_save_failed: 'Your ad could not be saved. Your tokens were returned.',
+  };
+  return { ok: false, error: text[code] ?? 'Your ad could not be submitted. Try again.', insufficient: code === 'insufficient_tokens' };
 }

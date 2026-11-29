@@ -52,7 +52,7 @@ const TokensPage: React.FC = () => {
         tokens: next.tokens,
         display_price: next.price,
       });
-      if (!res.ok) {
+      if ('error' in res) {
         setError(res.error);
         return;
       }
@@ -75,7 +75,7 @@ const TokensPage: React.FC = () => {
         tokens: pkg.tokens,
         display_price: pkg.price,
       });
-      if (!res.ok) {
+      if ('error' in res) {
         setError(res.error);
         return;
       }
@@ -95,7 +95,7 @@ const TokensPage: React.FC = () => {
           return;
         }
         const res = await adminDeleteTokenPackageDb(id);
-        if (!res.ok) {
+        if ('error' in res) {
           setError(res.error);
           return;
         }

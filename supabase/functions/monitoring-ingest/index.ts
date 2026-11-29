@@ -49,8 +49,10 @@ function sanitizeDetails(input: unknown): Record<string, unknown> {
   return out;
 }
 
-function allowedDomain(v: unknown): v is 'auth' | 'rpc' | 'realtime' | 'storage' {
-  return v === 'auth' || v === 'rpc' || v === 'realtime' || v === 'storage';
+const DOMAINS = ['auth', 'rpc', 'realtime', 'storage', 'ai', 'media'] as const;
+
+function allowedDomain(v: unknown): v is (typeof DOMAINS)[number] {
+  return typeof v === 'string' && (DOMAINS as readonly string[]).includes(v);
 }
 
 function getIp(req: Request): string | null {

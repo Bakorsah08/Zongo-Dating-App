@@ -18,6 +18,7 @@ import AdminsPage from './admin/AdminsPage';
 import AdsCentrePage from './admin/AdsCentrePage';
 import NotificationCentrePage from './admin/NotificationCentrePage';
 import ReportsPage from './admin/ReportsPage';
+import DeleteAccountPage from './components/DeleteAccountPage';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -39,6 +40,7 @@ root.render(
       <AuthProvider>
         <Routes>
           <Route path="/" element={<App />} />
+          <Route path="/delete-account" element={<DeleteAccountPage />} />
           <Route
             path="/admin/login"
             element={

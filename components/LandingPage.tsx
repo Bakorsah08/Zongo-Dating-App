@@ -1,3 +1,4 @@
+import { LEGAL_LINKS } from '../lib/legalLinks';
 import React, { useState, useEffect, useCallback } from 'react';
 
 export type LandingAuthMode = 'signIn' | 'signUp';
@@ -362,7 +363,23 @@ const LandingPage: React.FC<LandingPageProps> = ({ onEmailAuth, onAnonymousAuth 
             </p>
 
             <p className="text-center text-zinc-500 text-xs mt-6">
-              By signing up, you agree to our Terms of Service and Privacy Policy
+              Zongo is for adults 18+. By signing up, you agree to our{' '}
+              {LEGAL_LINKS.terms ? (
+                <a href={LEGAL_LINKS.terms} target="_blank" rel="noopener noreferrer" className="underline">
+                  Terms of Service
+                </a>
+              ) : (
+                'Terms of Service'
+              )}{' '}
+              and{' '}
+              {LEGAL_LINKS.privacy ? (
+                <a href={LEGAL_LINKS.privacy} target="_blank" rel="noopener noreferrer" className="underline">
+                  Privacy Policy
+                </a>
+              ) : (
+                'Privacy Policy'
+              )}
+              .
             </p>
           </div>
         )}

@@ -4,6 +4,10 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly VITE_APP_URL?: string;
+  readonly VITE_TERMS_URL?: string;
+  readonly VITE_PRIVACY_URL?: string;
+  readonly VITE_GUIDELINES_URL?: string;
+  readonly VITE_SUPPORT_EMAIL?: string;
   readonly VITE_MONITORING_ENDPOINT?: string;
   readonly VITE_MONITORING_INGEST_KEY?: string;
   readonly VITE_MONITORING_ALERT_THRESHOLD?: string;

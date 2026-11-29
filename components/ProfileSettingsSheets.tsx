@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { LEGAL_LINKS } from '../lib/legalLinks';
 import { getUsers } from '../data';
 import {
   getNotificationPreferences,
@@ -7,6 +8,8 @@ import {
   setPrivacyPreferences,
   removeBlockedUserId,
 } from '../userPreferencesStore';
+
+const SUPPORT_EMAIL = LEGAL_LINKS.supportEmail || 'support@zongo.app';
 
 export type ProfileSettingsSheetId = 'notifications' | 'discovery' | 'privacy' | 'help';
 
@@ -244,12 +247,36 @@ const ProfileSettingsSheets: React.FC<ProfileSettingsSheetsProps> = ({
                 </li>
               </ul>
             </section>
-            <a
-              href="mailto:support@zongo.app?subject=Zongo%20help"
-              className="block w-full rounded-2xl border border-zinc-200 bg-zinc-50 py-4 text-center text-sm font-bold text-pink-600"
-            >
-              Email support
-            </a>
+            <section>
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-zinc-500">Legal</h3>
+              <ul className="space-y-2 text-sm">
+                {[
+                  ['Terms of Service', LEGAL_LINKS.terms],
+                  ['Community Guidelines', LEGAL_LINKS.guidelines],
+                  ['Privacy Policy', LEGAL_LINKS.privacy],
+                ].map(([label, href]) => (
+                  <li key={label}>
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer" className="font-semibold text-pink-600 underline">
+                        {label}
+                      </a>
+                    ) : (
+                      <span className="text-zinc-500">{label} (coming soon)</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 text-center">
+              <p className="text-sm text-zinc-600">Email support</p>
+              <p className="mt-1 select-all text-sm font-bold text-pink-600">{SUPPORT_EMAIL}</p>
+              <a
+                href={`mailto:${SUPPORT_EMAIL}?subject=Zongo%20help`}
+                className="mt-2 inline-block text-xs font-semibold text-zinc-600 underline"
+              >
+                Open in your email app
+              </a>
+            </div>
           </div>
         )}
       </div>
